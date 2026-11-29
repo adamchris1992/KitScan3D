@@ -940,6 +940,7 @@ struct FullScreen3DViewerView: View {
     @State private var showCameraFrustums = false
     @State private var showCropControls = false
     @State private var pointSize: Float = 3.4
+    @State private var isFreeCam = false
 
     var body: some View {
         ZStack {
@@ -951,7 +952,8 @@ struct FullScreen3DViewerView: View {
                 showTrajectory: showTrajectory,
                 showCameraFrustums: showCameraFrustums,
                 cropBox: alignmentState.cropBox,
-                pointSize: pointSize
+                pointSize: pointSize,
+                isFreeCam: isFreeCam
             )
             .ignoresSafeArea()
 
@@ -1010,6 +1012,16 @@ struct FullScreen3DViewerView: View {
                                 .frame(width: 42, height: 42)
                                 .background((showCropControls || alignmentState.cropBox.isEnabled) ? Color.orange.opacity(0.55) : Color.black.opacity(0.45), in: Circle())
                         }
+
+                        Button {
+                            isFreeCam.toggle()
+                        } label: {
+                            Image(systemName: isFreeCam ? "figure.walk" : "rotate.3d")
+                                .font(.subheadline)
+                                .frame(width: 42, height: 42)
+                                .background(isFreeCam ? Color.accentColor.opacity(0.55) : Color.black.opacity(0.45), in: Circle())
+                        }
+                        .accessibilityLabel(isFreeCam ? "Switch to Orbit Camera" : "Switch to Free-Cam")
                     }
                     .padding(.leading, 14)
 
@@ -1017,6 +1029,16 @@ struct FullScreen3DViewerView: View {
                 }
 
                 Spacer()
+
+                if isFreeCam && !showCropControls {
+                    Text("Free-Cam: 1-finger look • 2-finger strafe • pinch to fly")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .padding(.bottom, 12)
+                }
 
                 if showCropControls {
                     CropBoxControlsPanel(

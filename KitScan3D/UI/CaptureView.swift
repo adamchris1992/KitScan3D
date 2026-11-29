@@ -530,6 +530,7 @@ struct ScanCompleteResultView: View {
 
     @State private var showTrajectory = true
     @State private var pointSize: Float = 3.4
+    @State private var isFreeCam = false
 
     var body: some View {
         ZStack {
@@ -539,7 +540,8 @@ struct ScanCompleteResultView: View {
                 currentPose: trajectoryPoses.last ?? matrix_identity_float4x4,
                 showLiveFrustum: false,
                 showTrajectory: showTrajectory,
-                pointSize: pointSize
+                pointSize: pointSize,
+                isFreeCam: isFreeCam
             )
             .ignoresSafeArea()
 
@@ -572,13 +574,25 @@ struct ScanCompleteResultView: View {
                 .padding()
 
                 HStack {
-                    Button {
-                        showTrajectory.toggle()
-                    } label: {
-                        Image(systemName: showTrajectory ? "point.topleft.down.curvedto.point.bottomright.up.fill" : "point.topleft.down.curvedto.point.bottomright.up")
-                            .font(.subheadline)
-                            .frame(width: 42, height: 42)
-                            .background(showTrajectory ? Color.accentColor.opacity(0.4) : Color.black.opacity(0.45), in: Circle())
+                    VStack(spacing: 12) {
+                        Button {
+                            showTrajectory.toggle()
+                        } label: {
+                            Image(systemName: showTrajectory ? "point.topleft.down.curvedto.point.bottomright.up.fill" : "point.topleft.down.curvedto.point.bottomright.up")
+                                .font(.subheadline)
+                                .frame(width: 42, height: 42)
+                                .background(showTrajectory ? Color.accentColor.opacity(0.4) : Color.black.opacity(0.45), in: Circle())
+                        }
+
+                        Button {
+                            isFreeCam.toggle()
+                        } label: {
+                            Image(systemName: isFreeCam ? "figure.walk" : "rotate.3d")
+                                .font(.subheadline)
+                                .frame(width: 42, height: 42)
+                                .background(isFreeCam ? Color.accentColor.opacity(0.55) : Color.black.opacity(0.45), in: Circle())
+                        }
+                        .accessibilityLabel(isFreeCam ? "Switch to Orbit Camera" : "Switch to Free-Cam")
                     }
                     .padding(.leading, 14)
 
@@ -586,6 +600,15 @@ struct ScanCompleteResultView: View {
                 }
 
                 Spacer()
+
+                if isFreeCam {
+                    Text("Free-Cam: 1-finger look • 2-finger strafe • pinch to fly")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(.ultraThinMaterial, in: Capsule())
+                }
 
                 HStack(spacing: 16) {
                     Button {

@@ -71,6 +71,7 @@ struct PointCloud3DMetalView: UIViewRepresentable {
     var showCameraFrustums: Bool = false
     var cropBox: CropBox3D? = nil
     var pointSize: Float = 3.4
+    var isFreeCam: Bool = false
 
     func makeCoordinator() -> Coordinator {
         Coordinator(engine: engine)
@@ -101,6 +102,7 @@ struct PointCloud3DMetalView: UIViewRepresentable {
         context.coordinator.showCameraFrustums = showCameraFrustums
         context.coordinator.cropBox = cropBox
         context.coordinator.pointSize = pointSize
+        context.coordinator.setFreeCam(isFreeCam)
     }
 
     final class Coordinator: NSObject, MTKViewDelegate {
@@ -112,12 +114,18 @@ struct PointCloud3DMetalView: UIViewRepresentable {
         var showCameraFrustums: Bool = false
         var cropBox: CropBox3D? = nil
         var pointSize: Float = 3.4
+        private(set) var isFreeCam: Bool = false
 
         private var depthStencilState: MTLDepthStencilState?
+        // Orbit camera state
         private var yaw: Float = 0.6
         private var pitch: Float = 0.5
         private var distance: Float = 4.5
         private var target = SIMD3<Float>(0, 0, 0)
+        // Free-cam state
+        private var freePosition = SIMD3<Float>(0, 1.2, 3.0)
+        private var freeYaw: Float = .pi
+        private var freePitch: Float = -0.2
 
         init(engine: MetalPointCloudEngine) {
             self.engine = engine
@@ -128,22 +136,76 @@ struct PointCloud3DMetalView: UIViewRepresentable {
             self.depthStencilState = engine.device.makeDepthStencilState(descriptor: dsDesc)
         }
 
+        func setFreeCam(_ enabled: Bool) {
+            guard enabled != isFreeCam else { return }
+            if enabled {
+                let eye = orbitEyePosition()
+                let dir = simd_normalize(target - eye)
+                freePosition = eye
+                freePitch = asin(min(0.99, max(-0.99, dir.y)))
+                freeYaw = atan2(dir.x, dir.z)
+            } else {
+                let fwd = freeForwardVector()
+                target = freePosition + fwd * distance
+                let back = -fwd
+                pitch = asin(min(0.99, max(-0.99, back.y)))
+                yaw = atan2(back.x, back.z)
+            }
+            isFreeCam = enabled
+        }
+
+        private func orbitEyePosition() -> SIMD3<Float> {
+            target + SIMD3<Float>(
+                distance * cos(pitch) * sin(yaw),
+                distance * sin(pitch),
+                distance * cos(pitch) * cos(yaw)
+            )
+        }
+
+        private func freeForwardVector() -> SIMD3<Float> {
+            simd_normalize(SIMD3<Float>(
+                cos(freePitch) * sin(freeYaw),
+                sin(freePitch),
+                cos(freePitch) * cos(freeYaw)
+            ))
+        }
+
         @objc func handlePan(_ gesture: UIPanGestureRecognizer) {
             let t = gesture.translation(in: gesture.view)
             gesture.setTranslation(.zero, in: gesture.view)
-            if gesture.numberOfTouches >= 2 {
-                let scale = distance * 0.002
-                target.x -= Float(t.x) * scale
-                target.y += Float(t.y) * scale
+            if isFreeCam {
+                if gesture.numberOfTouches >= 2 {
+                    let fwd = freeForwardVector()
+                    let right = simd_normalize(simd_cross(fwd, SIMD3<Float>(0, 1, 0)))
+                    let up = simd_cross(right, fwd)
+                    let strafeSpeed: Float = 0.004
+                    freePosition -= right * Float(t.x) * strafeSpeed
+                    freePosition += up * Float(t.y) * strafeSpeed
+                } else {
+                    freeYaw -= Float(t.x) * 0.005
+                    freePitch = min(1.45, max(-1.45, freePitch - Float(t.y) * 0.005))
+                }
             } else {
-                yaw -= Float(t.x) * 0.008
-                pitch = min(1.45, max(-1.45, pitch + Float(t.y) * 0.008))
+                if gesture.numberOfTouches >= 2 {
+                    let scale = distance * 0.002
+                    target.x -= Float(t.x) * scale
+                    target.y += Float(t.y) * scale
+                } else {
+                    yaw -= Float(t.x) * 0.008
+                    pitch = min(1.45, max(-1.45, pitch + Float(t.y) * 0.008))
+                }
             }
         }
 
         @objc func handlePinch(_ gesture: UIPinchGestureRecognizer) {
-            distance = min(30.0, max(0.4, distance / Float(gesture.scale)))
-            gesture.scale = 1.0
+            if isFreeCam {
+                let delta = Float(gesture.scale - 1.0) * 2.5
+                freePosition += freeForwardVector() * delta
+                gesture.scale = 1.0
+            } else {
+                distance = min(30.0, max(0.4, distance / Float(gesture.scale)))
+                gesture.scale = 1.0
+            }
         }
 
         func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
@@ -272,12 +334,15 @@ struct PointCloud3DMetalView: UIViewRepresentable {
         }
 
         private func makeViewProjection(aspect: Float) -> simd_float4x4 {
-            let eye = target + SIMD3<Float>(
-                distance * cos(pitch) * sin(yaw),
-                distance * sin(pitch),
-                distance * cos(pitch) * cos(yaw)
-            )
-            let view = lookAt(eye: eye, center: target, up: SIMD3<Float>(0, 1, 0))
+            let view: simd_float4x4
+            if isFreeCam {
+                let eye = freePosition
+                let center = eye + freeForwardVector()
+                view = lookAt(eye: eye, center: center, up: SIMD3<Float>(0, 1, 0))
+            } else {
+                let eye = orbitEyePosition()
+                view = lookAt(eye: eye, center: target, up: SIMD3<Float>(0, 1, 0))
+            }
             let proj = perspective(fovYRadians: .pi / 3.0, aspect: aspect, nearZ: 0.05, farZ: 100.0)
             return proj * view
         }
