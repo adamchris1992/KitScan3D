@@ -134,6 +134,12 @@ struct CameraControlsSheet: View {
                             .foregroundStyle(.secondary)
                     }
 
+                    Picker("Depth Confidence", selection: $captureManager.settings.minDepthConfidence) {
+                        Text("Medium+").tag(1)
+                        Text("High Only").tag(2)
+                    }
+                    .pickerStyle(.segmented)
+
                     Picker("Point Spacing", selection: $captureManager.settings.spacingMode) {
                         ForEach(PointSpacingMode.allCases) { m in
                             Text(m.rawValue).tag(m)

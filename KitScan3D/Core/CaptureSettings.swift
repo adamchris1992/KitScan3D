@@ -56,7 +56,7 @@ struct CaptureSettings: Codable, Equatable {
     // Depth Clipping (0 - 20 m)
     var nearClipMeters: Float = 0.20
     var farClipMeters: Float = 5.00
-    var minDepthConfidence: Int = 2 // 0 = low, 1 = medium, 2 = high
+    var minDepthConfidence: Int = 1 // 0 = low, 1 = medium+, 2 = high only
 
     // Point Cloud Density & Budget
     var spacingMode: PointSpacingMode = .adaptive
@@ -74,7 +74,7 @@ struct CaptureSettings: Codable, Equatable {
             scanAndGoMinRotationDegrees = 4.0
             nearClipMeters = 0.20
             farClipMeters = 5.00
-            minDepthConfidence = 2
+            minDepthConfidence = 1
             spacingMode = .adaptive
             manualSpacingMeters = 0.008
             maxPointBudget = 3_000_000
@@ -85,7 +85,7 @@ struct CaptureSettings: Codable, Equatable {
             scanAndGoMinRotationDegrees = 2.5
             nearClipMeters = 0.20
             farClipMeters = 1.00
-            minDepthConfidence = 2
+            minDepthConfidence = 1
             spacingMode = .manual
             manualSpacingMeters = 0.005
             maxPointBudget = 4_000_000

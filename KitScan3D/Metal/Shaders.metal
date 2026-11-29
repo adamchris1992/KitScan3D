@@ -185,8 +185,14 @@ kernel void unprojectDepthKernel(texture2d<float, access::sample> yTexture [[tex
         }
     }
 
-    float fxDepth = float(dx) + 0.5;
-    float fyDepth = float(dy) + 0.5;
+    // Gentle sub-pixel jitter (±0.25 px) breaks up integer depth-grid scanlines without adding depth noise
+    uint h1 = pcgHash(dx * 73856093u ^ dy * 19349663u ^ u.frameIndex * 83492791u);
+    uint h2 = pcgHash(dx * 2971215073u ^ dy * 486187739u ^ u.frameIndex * 15485863u);
+    float subX = (float(h1 & 0xFFFFu) / 65535.0 - 0.5) * 0.5;
+    float subY = (float(h2 & 0xFFFFu) / 65535.0 - 0.5) * 0.5;
+
+    float fxDepth = clamp(float(dx) + 0.5 + subX, 0.5, float(u.depthWidth) - 0.5);
+    float fyDepth = clamp(float(dy) + 0.5 + subY, 0.5, float(u.depthHeight) - 0.5);
 
     float rgbX = fxDepth * scaleX;
     float rgbY = fyDepth * scaleY;
@@ -223,9 +229,9 @@ vertex PointVertexOut pointCloudVertex(uint vid [[vertex_id]],
     PointVertexOut out;
     out.position = u.viewProjection * float4(float3(v.position), 1.0);
     out.color = float3(v.color);
-    // Crisp, distance-attenuated point size to minimize overlap/Z-fighting between adjacent voxels
+    // Crisp, distance-attenuated point size that fills 6-9mm voxels cleanly without heavy overlap
     float dist = max(0.35, out.position.w);
-    out.pointSize = clamp(u.pointSize * 1.45 / dist, 1.5, 6.0);
+    out.pointSize = clamp(u.pointSize * 1.75 / dist, 2.0, 7.0);
     return out;
 }
 

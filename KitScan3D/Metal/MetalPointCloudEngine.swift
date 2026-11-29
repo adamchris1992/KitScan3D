@@ -70,7 +70,7 @@ enum VoxelHash {
     /// Returns a world-consistent voxel size matched to LiDAR depth precision so overlapping frames merge cleanly.
     static func voxelSpacing(for settings: CaptureSettings) -> Float {
         if settings.spacingMode == .adaptive {
-            return max(0.006, min(0.018, settings.farClipMeters * 0.0018))
+            return max(0.006, min(0.015, settings.farClipMeters * 0.0016))
         }
         return min(0.05, max(0.003, settings.manualSpacingMeters))
     }
@@ -313,8 +313,12 @@ final class MetalPointCloudEngine: ObservableObject {
         encoder.dispatchThreadgroups(tgCount, threadsPerThreadgroup: tgSize)
         encoder.endEncoding()
 
-        cmdBuf.addCompletedHandler { [weak self] _ in
+        cmdBuf.addCompletedHandler { [weak self] completedCmdBuf in
             guard let self else { return }
+            if completedCmdBuf.status == .error {
+                DiagnosticsLogger.shared.log(.error, category: "Metal", "Unproject compute failed: \(completedCmdBuf.error?.localizedDescription ?? "unknown error")")
+                return
+            }
             let rawCount = min(Int(countPtr.pointee), self.maxStagingPoints)
             guard rawCount > 0 else { return }
             let ptr = stagingBuf.contents().bindMemory(to: PointVertex.self, capacity: rawCount)
@@ -754,8 +758,13 @@ final class MetalPointCloudEngine: ObservableObject {
                                     if slopeX * slopeX + slopeY * slopeY > 9.0 { continue }
                                 }
 
-                                let rgbX = (Float(dx) + 0.5) * scaleX
-                                let rgbY = (Float(dy) + 0.5) * scaleY
+                                let h1 = Self.pcgHash(UInt32(dx) &* 73856093 ^ UInt32(dy) &* 19349663 ^ frameIndex &* 83492791)
+                                let h2 = Self.pcgHash(UInt32(dx) &* 2971215073 ^ UInt32(dy) &* 486187739 ^ frameIndex &* 15485863)
+                                let subX = (Float(h1 & 0xFFFF) / 65535.0 - 0.5) * 0.5
+                                let subY = (Float(h2 & 0xFFFF) / 65535.0 - 0.5) * 0.5
+
+                                let rgbX = min(max(0.5, Float(dx) + 0.5 + subX), Float(kf.depthWidth) - 0.5) * scaleX
+                                let rgbY = min(max(0.5, Float(dy) + 0.5 + subY), Float(kf.depthHeight) - 0.5) * scaleY
                                 let ux = min(max(0, Int(rgbX)), cgImage.width - 1)
                                 let uy = min(max(0, Int(rgbY)), cgImage.height - 1)
                                 let pOffset = uy * bpr + ux * bpp
