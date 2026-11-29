@@ -57,11 +57,38 @@ final class Vulpes3DGSTests: XCTestCase {
         settings.spacingMode = .adaptive
         settings.farClipMeters = 5.0
         let adaptive = VoxelHash.voxelSpacing(for: settings)
-        XCTAssertEqual(adaptive, 0.0045, accuracy: 0.0001)
+        XCTAssertEqual(adaptive, 0.009, accuracy: 0.0001)
 
         settings.spacingMode = .manual
         settings.manualSpacingMeters = 0.001
-        XCTAssertEqual(VoxelHash.voxelSpacing(for: settings), 0.002, accuracy: 0.0001)
+        XCTAssertEqual(VoxelHash.voxelSpacing(for: settings), 0.003, accuracy: 0.0001)
+    }
+
+    func testPruneIsolatedVoxelsRemovesStraySingletons() {
+        var voxelMap: [Int64: PointVertex] = [:]
+        var voxelCounts: [Int64: UInt16] = [:]
+        let spacing: Float = 0.01
+
+        // Populate > 2000 clustered surface voxels
+        for x in 0..<50 {
+            for y in 0..<45 {
+                let p = SIMD3<Float>(Float(x) * spacing, Float(y) * spacing, 0)
+                let k = VoxelHash.key(for: p, spacing: spacing)
+                voxelMap[k] = PointVertex(position: p, color: SIMD3<Float>(1, 1, 1))
+                voxelCounts[k] = 1
+            }
+        }
+
+        // Add one isolated stray voxel far from the surface
+        let strayPos = SIMD3<Float>(5.0, 5.0, 5.0)
+        let strayKey = VoxelHash.key(for: strayPos, spacing: spacing)
+        voxelMap[strayKey] = PointVertex(position: strayPos, color: SIMD3<Float>(1, 0, 0))
+        voxelCounts[strayKey] = 1
+
+        VoxelHash.pruneIsolatedVoxels(voxelMap: &voxelMap, voxelCounts: &voxelCounts)
+
+        XCTAssertNil(voxelMap[strayKey])
+        XCTAssertEqual(voxelMap.count, 50 * 45)
     }
 
     func testCropBoxContainsAndYaw() {

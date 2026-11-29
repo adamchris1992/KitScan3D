@@ -185,36 +185,8 @@ kernel void unprojectDepthKernel(texture2d<float, access::sample> yTexture [[tex
         }
     }
 
-    // Continuous sub-pixel stochastic jitter decouples samples from the integer depth lattice
-    uint h1 = pcgHash(dx * 73856093u ^ dy * 19349663u ^ u.frameIndex * 83492791u);
-    uint h2 = pcgHash(dx * 2971215073u ^ dy * 486187739u ^ u.frameIndex * 15485863u);
-    float subX = (float(h1 & 0xFFFFu) / 65535.0 - 0.5) * 0.9;
-    float subY = (float(h2 & 0xFFFFu) / 65535.0 - 0.5) * 0.9;
-
-    float fxDepth = clamp(float(dx) + 0.5 + subX, 0.5, float(u.depthWidth) - 0.5);
-    float fyDepth = clamp(float(dy) + 0.5 + subY, 0.5, float(u.depthHeight) - 0.5);
-
-    // Edge-safe bilinear depth interpolation at the jittered sub-pixel location
-    float px = fxDepth - 0.5;
-    float py = fyDepth - 0.5;
-    uint x0 = uint(floor(px));
-    uint y0 = uint(floor(py));
-    uint x1 = min(x0 + 1, u.depthWidth - 1);
-    uint y1 = min(y0 + 1, u.depthHeight - 1);
-    float tx = px - float(x0);
-    float ty = py - float(y0);
-
-    float d00 = depthTexture.read(uint2(x0, y0)).r;
-    float d10 = depthTexture.read(uint2(x1, y0)).r;
-    float d01 = depthTexture.read(uint2(x0, y1)).r;
-    float d11 = depthTexture.read(uint2(x1, y1)).r;
-    if (!isnan(d00) && !isnan(d10) && !isnan(d01) && !isnan(d11) &&
-        abs(d00 - depth) <= edgeThreshold && abs(d10 - depth) <= edgeThreshold &&
-        abs(d01 - depth) <= edgeThreshold && abs(d11 - depth) <= edgeThreshold) {
-        float dTop = mix(d00, d10, tx);
-        float dBot = mix(d01, d11, tx);
-        depth = mix(dTop, dBot, ty);
-    }
+    float fxDepth = float(dx) + 0.5;
+    float fyDepth = float(dy) + 0.5;
 
     float rgbX = fxDepth * scaleX;
     float rgbY = fyDepth * scaleY;
@@ -251,9 +223,9 @@ vertex PointVertexOut pointCloudVertex(uint vid [[vertex_id]],
     PointVertexOut out;
     out.position = u.viewProjection * float4(float3(v.position), 1.0);
     out.color = float3(v.color);
-    // Crisp, distance-attenuated point size without darkening or diagonal stripe overlap
+    // Crisp, distance-attenuated point size to minimize overlap/Z-fighting between adjacent voxels
     float dist = max(0.35, out.position.w);
-    out.pointSize = clamp(u.pointSize * 2.2 / dist, 2.2, 8.5);
+    out.pointSize = clamp(u.pointSize * 1.45 / dist, 1.5, 6.0);
     return out;
 }
 

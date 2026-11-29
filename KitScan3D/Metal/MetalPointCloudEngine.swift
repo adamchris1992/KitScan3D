@@ -67,12 +67,46 @@ enum VoxelHash {
         return (ix << 42) | (iy << 21) | iz
     }
 
-    /// Returns a world-consistent voxel size so overlapping frames always hash to the same 3D grid.
+    /// Returns a world-consistent voxel size matched to LiDAR depth precision so overlapping frames merge cleanly.
     static func voxelSpacing(for settings: CaptureSettings) -> Float {
         if settings.spacingMode == .adaptive {
-            return max(0.003, min(0.015, settings.farClipMeters * 0.0009))
+            return max(0.006, min(0.018, settings.farClipMeters * 0.0018))
         }
-        return min(0.05, max(0.002, settings.manualSpacingMeters))
+        return min(0.05, max(0.003, settings.manualSpacingMeters))
+    }
+
+    /// Removes isolated single-hit voxels that lack at least 2 occupied 26-connected neighbors.
+    static func pruneIsolatedVoxels(voxelMap: inout [Int64: PointVertex], voxelCounts: inout [Int64: UInt16]) {
+        guard voxelMap.count > 2_000 else { return }
+        var toRemove: [Int64] = []
+        for (key, count) in voxelCounts where count <= 1 {
+            let ix = (key >> 42) & 0x1FFFFF
+            let iy = (key >> 21) & 0x1FFFFF
+            let iz = key & 0x1FFFFF
+            var neighbors = 0
+            outer: for oz: Int64 in -1...1 {
+                for oy: Int64 in -1...1 {
+                    for ox: Int64 in -1...1 {
+                        if ox == 0 && oy == 0 && oz == 0 { continue }
+                        let nx = (ix + ox) & 0x1FFFFF
+                        let ny = (iy + oy) & 0x1FFFFF
+                        let nz = (iz + oz) & 0x1FFFFF
+                        let nKey = (nx << 42) | (ny << 21) | nz
+                        if voxelMap[nKey] != nil {
+                            neighbors += 1
+                            if neighbors >= 2 { break outer }
+                        }
+                    }
+                }
+            }
+            if neighbors < 2 {
+                toRemove.append(key)
+            }
+        }
+        for key in toRemove {
+            voxelMap.removeValue(forKey: key)
+            voxelCounts.removeValue(forKey: key)
+        }
     }
 }
 
@@ -96,6 +130,7 @@ final class MetalPointCloudEngine: ObservableObject {
     private var perScanPoints: [UUID: [PointVertex]] = [:]
     private var perScanPoses: [UUID: [simd_float4x4]] = [:]
     private var activeMergedPoints: [PointVertex] = []
+    private var lastVoxelSpacing: Float = 0.009
     private var unprojectFrameCounter: UInt32 = 0
     private var lastRenderRebuildTime: CFAbsoluteTime = 0
 
@@ -288,6 +323,7 @@ final class MetalPointCloudEngine: ObservableObject {
             self.accumulatorQueue.async {
                 let budget = settings.maxPointBudget
                 let spacing = VoxelHash.voxelSpacing(for: settings)
+                self.lastVoxelSpacing = spacing
                 for pt in batch {
                     self.accumulatePoint(pt, spacing: spacing, budget: budget)
                 }
@@ -310,7 +346,9 @@ final class MetalPointCloudEngine: ObservableObject {
 
     func flushRenderBuffer(completion: (() -> Void)? = nil) {
         accumulatorQueue.async { [weak self] in
-            self?.rebuildRenderBufferOnQueue()
+            guard let self else { return }
+            VoxelHash.pruneIsolatedVoxels(voxelMap: &self.voxelMap, voxelCounts: &self.voxelCounts)
+            self.rebuildRenderBufferOnQueue()
             DispatchQueue.main.async {
                 completion?()
             }
@@ -454,10 +492,12 @@ final class MetalPointCloudEngine: ObservableObject {
 
     private func rebuildMergedCloudOnQueue(state: ProjectAlignmentState) -> [simd_float4x4] {
         let hidden = Set(state.hiddenScanIDs)
+        var visibleScans = 0
         var merged: [PointVertex] = []
         var poses: [simd_float4x4] = []
 
         for (scanID, pts) in perScanPoints where !hidden.contains(scanID.uuidString) {
+            visibleScans += 1
             let t = state.transform(for: scanID)
             let isIdentity = (t == matrix_identity_float4x4)
 
@@ -485,6 +525,35 @@ final class MetalPointCloudEngine: ObservableObject {
             }
         }
 
+        // Re-voxelize across passes when multiple scans are visible so overlapping surfaces merge instead of stacking.
+        if visibleScans > 1 && !merged.isEmpty {
+            var crossPassVoxels: [Int64: PointVertex] = [:]
+            var crossPassCounts: [Int64: UInt16] = [:]
+            crossPassVoxels.reserveCapacity(merged.count)
+            crossPassCounts.reserveCapacity(merged.count)
+            let spacing = max(0.003, lastVoxelSpacing)
+            for pt in merged {
+                let pos = pt.simdPosition
+                let key = VoxelHash.key(for: pos, spacing: spacing)
+                if let existing = crossPassVoxels[key] {
+                    let n = min(UInt16(255), (crossPassCounts[key] ?? 1) &+ 1)
+                    let w = 1.0 / Float(n)
+                    let ePos = existing.simdPosition
+                    let eCol = SIMD3<Float>(existing.color.0, existing.color.1, existing.color.2)
+                    let nCol = SIMD3<Float>(pt.color.0, pt.color.1, pt.color.2)
+                    crossPassVoxels[key] = PointVertex(
+                        position: ePos + (pos - ePos) * w,
+                        color: eCol + (nCol - eCol) * w
+                    )
+                    crossPassCounts[key] = n
+                } else {
+                    crossPassVoxels[key] = pt
+                    crossPassCounts[key] = 1
+                }
+            }
+            merged = Array(crossPassVoxels.values)
+        }
+
         activeMergedPoints = merged
         let newBuf = merged.isEmpty ? nil : device.makeBuffer(
             bytes: merged,
@@ -509,7 +578,7 @@ final class MetalPointCloudEngine: ObservableObject {
         let pos = pt.simdPosition
         let key = VoxelHash.key(for: pos, spacing: spacing)
         if let existing = voxelMap[key] {
-            let n = min(UInt16(32), (voxelCounts[key] ?? 1) &+ 1)
+            let n = min(UInt16(255), (voxelCounts[key] ?? 1) &+ 1)
             let w = 1.0 / Float(n)
             let ePos = existing.simdPosition
             let eCol = SIMD3<Float>(existing.color.0, existing.color.1, existing.color.2)
@@ -565,6 +634,7 @@ final class MetalPointCloudEngine: ObservableObject {
             let isoDecoder = JSONDecoder()
             isoDecoder.dateDecodingStrategy = .iso8601
             let spacing = VoxelHash.voxelSpacing(for: settings)
+            self.lastVoxelSpacing = spacing
             var frameIndex: UInt32 = 0
 
             for scan in scans {
@@ -684,13 +754,8 @@ final class MetalPointCloudEngine: ObservableObject {
                                     if slopeX * slopeX + slopeY * slopeY > 9.0 { continue }
                                 }
 
-                                let h1 = Self.pcgHash(UInt32(dx) &* 73856093 ^ UInt32(dy) &* 19349663 ^ frameIndex &* 83492791)
-                                let h2 = Self.pcgHash(UInt32(dx) &* 2971215073 ^ UInt32(dy) &* 486187739 ^ frameIndex &* 15485863)
-                                let subX = (Float(h1 & 0xFFFF) / 65535.0 - 0.5) * 0.9
-                                let subY = (Float(h2 & 0xFFFF) / 65535.0 - 0.5) * 0.9
-
-                                let rgbX = (Float(dx) + 0.5 + subX) * scaleX
-                                let rgbY = (Float(dy) + 0.5 + subY) * scaleY
+                                let rgbX = (Float(dx) + 0.5) * scaleX
+                                let rgbY = (Float(dy) + 0.5) * scaleY
                                 let ux = min(max(0, Int(rgbX)), cgImage.width - 1)
                                 let uy = min(max(0, Int(rgbY)), cgImage.height - 1)
                                 let pOffset = uy * bpr + ux * bpp
@@ -716,6 +781,7 @@ final class MetalPointCloudEngine: ObservableObject {
                     }
                     } // autoreleasepool
                 }
+                VoxelHash.pruneIsolatedVoxels(voxelMap: &self.voxelMap, voxelCounts: &self.voxelCounts)
                 self.perScanPoints[scan.id] = Array(self.voxelMap.values)
                 self.perScanPoses[scan.id] = scanPoses
             }
