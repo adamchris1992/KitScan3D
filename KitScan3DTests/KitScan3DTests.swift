@@ -91,6 +91,27 @@ final class Vulpes3DGSTests: XCTestCase {
         XCTAssertEqual(voxelMap.count, 50 * 45)
     }
 
+    func testSmoothSurfaceVoxelsPreservesSharpColorEdges() {
+        var voxelMap: [Int64: PointVertex] = [:]
+        let spacing: Float = 0.01
+
+        // Build a 12x12 flat surface: left half white, right half black (sharp color edge)
+        for x in 0..<12 {
+            for y in 0..<12 {
+                let p = SIMD3<Float>(Float(x) * spacing, Float(y) * spacing, 0)
+                let col: SIMD3<Float> = x < 6 ? SIMD3(1, 1, 1) : SIMD3(0, 0, 0)
+                voxelMap[VoxelHash.key(for: p, spacing: spacing)] = PointVertex(position: p, color: col)
+            }
+        }
+
+        VoxelHash.smoothSurfaceVoxels(voxelMap: &voxelMap, spacing: spacing)
+
+        let whiteEdgeKey = VoxelHash.key(for: SIMD3<Float>(5 * spacing, 5 * spacing, 0), spacing: spacing)
+        let blackEdgeKey = VoxelHash.key(for: SIMD3<Float>(6 * spacing, 5 * spacing, 0), spacing: spacing)
+        XCTAssertGreaterThan(voxelMap[whiteEdgeKey]!.color.0, 0.9)
+        XCTAssertLessThan(voxelMap[blackEdgeKey]!.color.0, 0.1)
+    }
+
     func testCropBoxContainsAndYaw() {
         var box = CropBox3D(isEnabled: true, centerX: 0, centerY: 0, centerZ: 0, sizeX: 2, sizeY: 2, sizeZ: 2, yawDegrees: 0)
         XCTAssertTrue(box.contains(SIMD3<Float>(0.5, 0.5, 0.5)))

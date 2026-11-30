@@ -531,6 +531,7 @@ struct ScanCompleteResultView: View {
     @State private var showTrajectory = true
     @State private var pointSize: Float = 3.4
     @State private var isFreeCam = false
+    @State private var showPointSizeSlider = false
 
     var body: some View {
         ZStack {
@@ -593,8 +594,31 @@ struct ScanCompleteResultView: View {
                                 .background(isFreeCam ? Color.accentColor.opacity(0.55) : Color.black.opacity(0.45), in: Circle())
                         }
                         .accessibilityLabel(isFreeCam ? "Switch to Orbit Camera" : "Switch to Free-Cam")
+
+                        Button {
+                            withAnimation { showPointSizeSlider.toggle() }
+                        } label: {
+                            Image(systemName: "circle.dotted")
+                                .font(.subheadline)
+                                .frame(width: 42, height: 42)
+                                .background(showPointSizeSlider ? Color.accentColor.opacity(0.55) : Color.black.opacity(0.45), in: Circle())
+                        }
+                        .accessibilityLabel("Adjust Point Size")
                     }
                     .padding(.leading, 14)
+
+                    if showPointSizeSlider {
+                        HStack(spacing: 8) {
+                            Text("Size")
+                                .font(.caption2.bold())
+                            Slider(value: $pointSize, in: 1.4...6.0, step: 0.1)
+                                .frame(width: 130)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .padding(.leading, 6)
+                    }
 
                     Spacer()
                 }

@@ -110,6 +110,60 @@ enum VoxelHash {
             voxelCounts.removeValue(forKey: key)
         }
     }
+
+    /// Applies a 1-pass edge-preserving 3D surface smooth across 26-connected neighbors to reduce flat-surface stippling.
+    static func smoothSurfaceVoxels(voxelMap: inout [Int64: PointVertex], spacing: Float) {
+        guard voxelMap.count > 100 else { return }
+        let maxPosDist2 = (spacing * 1.6) * (spacing * 1.6)
+        let colorSigma2: Float = 0.06
+        var smoothed: [Int64: PointVertex] = [:]
+        smoothed.reserveCapacity(voxelMap.count)
+
+        for (key, pt) in voxelMap {
+            let ix = (key >> 42) & 0x1FFFFF
+            let iy = (key >> 21) & 0x1FFFFF
+            let iz = key & 0x1FFFFF
+
+            let p = pt.simdPosition
+            let c = SIMD3<Float>(pt.color.0, pt.color.1, pt.color.2)
+
+            var posSum = p
+            var posW: Float = 1.0
+            var colSum = c
+            var colW: Float = 1.0
+
+            for oz: Int64 in -1...1 {
+                for oy: Int64 in -1...1 {
+                    for ox: Int64 in -1...1 {
+                        if ox == 0 && oy == 0 && oz == 0 { continue }
+                        let nx = (ix + ox) & 0x1FFFFF
+                        let ny = (iy + oy) & 0x1FFFFF
+                        let nz = (iz + oz) & 0x1FFFFF
+                        let nKey = (nx << 42) | (ny << 21) | nz
+                        guard let nPt = voxelMap[nKey] else { continue }
+
+                        let np = nPt.simdPosition
+                        let d2 = simd_length_squared(np - p)
+                        guard d2 <= maxPosDist2 else { continue }
+
+                        let nc = SIMD3<Float>(nPt.color.0, nPt.color.1, nPt.color.2)
+                        let cDiff2 = simd_length_squared(nc - c)
+                        let cw = exp(-cDiff2 / colorSigma2)
+
+                        // Position smooths across all nearby surface neighbors; color preserves sharp edges
+                        posSum += np * 0.5
+                        posW += 0.5
+                        colSum += nc * (0.4 * cw)
+                        colW += 0.4 * cw
+                    }
+                }
+            }
+
+            smoothed[key] = PointVertex(position: posSum / posW, color: colSum / colW)
+        }
+
+        voxelMap = smoothed
+    }
 }
 
 /// Manages Metal pipelines, live ARFrame textures, GPU depth unprojection, and voxel-hashed point cloud accumulation.
@@ -355,6 +409,7 @@ final class MetalPointCloudEngine: ObservableObject {
         accumulatorQueue.async { [weak self] in
             guard let self else { return }
             VoxelHash.pruneIsolatedVoxels(voxelMap: &self.voxelMap, voxelCounts: &self.voxelCounts)
+            VoxelHash.smoothSurfaceVoxels(voxelMap: &self.voxelMap, spacing: self.lastVoxelSpacing)
             self.rebuildRenderBufferOnQueue()
             DispatchQueue.main.async {
                 completion?()
@@ -796,6 +851,7 @@ final class MetalPointCloudEngine: ObservableObject {
                     } // autoreleasepool
                 }
                 VoxelHash.pruneIsolatedVoxels(voxelMap: &self.voxelMap, voxelCounts: &self.voxelCounts)
+                VoxelHash.smoothSurfaceVoxels(voxelMap: &self.voxelMap, spacing: spacing)
                 self.perScanPoints[scan.id] = Array(self.voxelMap.values)
                 self.perScanPoses[scan.id] = scanPoses
             }
