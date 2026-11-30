@@ -60,7 +60,7 @@ struct CaptureSettings: Codable, Equatable {
 
     // Point Cloud Density & Budget
     var spacingMode: PointSpacingMode = .adaptive
-    var manualSpacingMeters: Float = 0.008 // 2 mm (0.002) to 5 cm (0.05)
+    var manualSpacingMeters: Float = 0.005 // 2 mm (0.002) to 5 cm (0.05)
     var maxPointBudget: Int = 3_000_000
 
     /// Applies Room/Scene or Object Orbit (max detail) scan settings.
@@ -76,7 +76,7 @@ struct CaptureSettings: Codable, Equatable {
             farClipMeters = 5.00
             minDepthConfidence = 1
             spacingMode = .adaptive
-            manualSpacingMeters = 0.008
+            manualSpacingMeters = 0.005
             maxPointBudget = 3_000_000
         case .objectOrbit:
             captureMode = .scanAndGo
@@ -87,7 +87,7 @@ struct CaptureSettings: Codable, Equatable {
             farClipMeters = 1.00
             minDepthConfidence = 1
             spacingMode = .manual
-            manualSpacingMeters = 0.005
+            manualSpacingMeters = 0.004
             maxPointBudget = 4_000_000
         }
     }

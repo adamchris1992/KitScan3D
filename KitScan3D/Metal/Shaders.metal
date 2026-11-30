@@ -42,6 +42,8 @@ struct UnprojectUniforms {
 struct Scene3DUniforms {
     float4x4 viewProjection;
     float pointSize;
+    float voxelSpacing;
+    float focalPixels;
 };
 
 static inline float3 ycbcrToRGB(float y, float2 cbcr) {
@@ -229,9 +231,11 @@ vertex PointVertexOut pointCloudVertex(uint vid [[vertex_id]],
     PointVertexOut out;
     out.position = u.viewProjection * float4(float3(v.position), 1.0);
     out.color = float3(v.color);
-    // Crisp, distance-attenuated point size that fills 6-9mm voxels cleanly without heavy overlap
-    float dist = max(0.35, out.position.w);
-    out.pointSize = clamp(u.pointSize * 1.75 / dist, 2.0, 7.0);
+    // Project voxel diameter into physical screen pixels so adjacent points form a solid, gap-free surface
+    float dist = max(0.25, out.position.w);
+    float worldSplatPx = (u.voxelSpacing * 1.45 * u.focalPixels) / dist;
+    float scaleFactor = max(0.25, u.pointSize / 3.4);
+    out.pointSize = clamp(worldSplatPx * scaleFactor, 2.0, 28.0);
     return out;
 }
 

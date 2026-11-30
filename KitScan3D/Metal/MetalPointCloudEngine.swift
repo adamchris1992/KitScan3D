@@ -55,6 +55,8 @@ struct UnprojectUniforms {
 struct Scene3DUniforms {
     var viewProjection: simd_float4x4
     var pointSize: Float
+    var voxelSpacing: Float
+    var focalPixels: Float
 }
 
 enum VoxelHash {
@@ -67,10 +69,10 @@ enum VoxelHash {
         return (ix << 42) | (iy << 21) | iz
     }
 
-    /// Returns a world-consistent voxel size matched to LiDAR depth precision so overlapping frames merge cleanly.
+    /// Returns a world-consistent voxel size so overlapping frames merge cleanly without losing object detail.
     static func voxelSpacing(for settings: CaptureSettings) -> Float {
         if settings.spacingMode == .adaptive {
-            return max(0.006, min(0.015, settings.farClipMeters * 0.0016))
+            return max(0.004, min(0.009, settings.farClipMeters * 0.0010))
         }
         return min(0.05, max(0.003, settings.manualSpacingMeters))
     }
@@ -140,6 +142,7 @@ final class MetalPointCloudEngine: ObservableObject {
     private let renderLock = NSLock()
     private var renderPointBuffer: MTLBuffer?
     private var renderPointCount: Int = 0
+    private var renderVoxelSpacing: Float = 0.005
 
     // Latest ARFrame textures for live viewfinder
     private var latestYTex: MTLTexture?
@@ -379,6 +382,7 @@ final class MetalPointCloudEngine: ObservableObject {
         renderLock.lock()
         renderPointBuffer = newBuf
         renderPointCount = allPoints.count
+        renderVoxelSpacing = lastVoxelSpacing
         renderLock.unlock()
 
         DispatchQueue.main.async {
@@ -393,10 +397,10 @@ final class MetalPointCloudEngine: ObservableObject {
         return (latestYTex, latestCbCrTex, latestDisplayTransform)
     }
 
-    func snapshot3DPointBuffer() -> (buffer: MTLBuffer?, count: Int) {
+    func snapshot3DPointBuffer() -> (buffer: MTLBuffer?, count: Int, voxelSpacing: Float) {
         renderLock.lock()
         defer { renderLock.unlock() }
-        return (renderPointBuffer, renderPointCount)
+        return (renderPointBuffer, renderPointCount, renderVoxelSpacing)
     }
 
     func exportCurrentPointsSnapshot(completion: @escaping ([PointVertex]) -> Void) {
@@ -568,6 +572,7 @@ final class MetalPointCloudEngine: ObservableObject {
         renderLock.lock()
         renderPointBuffer = newBuf
         renderPointCount = merged.count
+        renderVoxelSpacing = lastVoxelSpacing
         renderLock.unlock()
 
         let count = merged.count

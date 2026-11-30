@@ -222,11 +222,17 @@ struct PointCloud3DMetalView: UIViewRepresentable {
                 encoder.setDepthStencilState(ds)
             }
 
-            let aspect = Float(max(1.0, view.drawableSize.width) / max(1.0, view.drawableSize.height))
-            let viewProj = makeViewProjection(aspect: aspect)
-            var uniforms = Scene3DUniforms(viewProjection: viewProj, pointSize: pointSize)
-
             let snap = engine.snapshot3DPointBuffer()
+            let aspect = Float(max(1.0, view.drawableSize.width) / max(1.0, view.drawableSize.height))
+            let focalPixels = Float(max(1.0, view.drawableSize.height)) * 0.5 / tan(.pi / 6.0)
+            let viewProj = makeViewProjection(aspect: aspect)
+            var uniforms = Scene3DUniforms(
+                viewProjection: viewProj,
+                pointSize: pointSize,
+                voxelSpacing: snap.voxelSpacing,
+                focalPixels: focalPixels
+            )
+
             if let pcPipeline = engine.pointCloudPipeline,
                let buf = snap.buffer,
                snap.count > 0 {
