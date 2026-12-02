@@ -11,3 +11,10 @@ DerivedData/
 Thumbs.db
 Diagnostics/
 Design/
+conversation_history.txt
+
+# Apple signing credentials
+*.key
+*.cer
+*.p12
+*.mobileprovision
