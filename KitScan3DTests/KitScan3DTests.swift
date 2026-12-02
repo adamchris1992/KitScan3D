@@ -69,10 +69,10 @@ final class Vulpes3DGSTests: XCTestCase {
         var voxelCounts: [Int64: UInt16] = [:]
         let spacing: Float = 0.01
 
-        // Populate > 2000 clustered surface voxels
+        // Populate > 2000 clustered surface voxels (center-aligned to avoid floor rounding collisions)
         for x in 0..<50 {
             for y in 0..<45 {
-                let p = SIMD3<Float>(Float(x) * spacing, Float(y) * spacing, 0)
+                let p = SIMD3<Float>((Float(x) + 0.5) * spacing, (Float(y) + 0.5) * spacing, 0.5 * spacing)
                 let k = VoxelHash.key(for: p, spacing: spacing)
                 voxelMap[k] = PointVertex(position: p, color: SIMD3<Float>(1, 1, 1))
                 voxelCounts[k] = 1
@@ -118,7 +118,8 @@ final class Vulpes3DGSTests: XCTestCase {
         XCTAssertFalse(box.contains(SIMD3<Float>(1.5, 0.0, 0.0)))
 
         box.yawDegrees = 45
-        XCTAssertTrue(box.contains(SIMD3<Float>(1.1, 0.0, 0.0)) == false)
+        // Rotated 2x2 box has corner radius sqrt(2) ~= 1.414 along axes, so 1.45 is outside while (0.6, 0, 0.6) is inside
+        XCTAssertFalse(box.contains(SIMD3<Float>(1.45, 0.0, 0.0)))
         XCTAssertTrue(box.contains(SIMD3<Float>(0.6, 0.0, 0.6)))
     }
 
