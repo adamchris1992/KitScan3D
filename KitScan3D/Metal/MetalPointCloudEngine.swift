@@ -69,10 +69,10 @@ enum VoxelHash {
         return (ix << 42) | (iy << 21) | iz
     }
 
-    /// Returns a world-consistent voxel size so overlapping frames merge cleanly without losing object detail.
+    /// Returns a world-consistent voxel size so overlapping frames merge cleanly without burning point budget.
     static func voxelSpacing(for settings: CaptureSettings) -> Float {
         if settings.spacingMode == .adaptive {
-            return max(0.004, min(0.009, settings.farClipMeters * 0.0010))
+            return max(0.008, min(0.025, settings.farClipMeters * 0.003))
         }
         return min(0.05, max(0.003, settings.manualSpacingMeters))
     }
@@ -329,7 +329,8 @@ final class MetalPointCloudEngine: ObservableObject {
             targetHeight: rgbH
         )
 
-        let stride: UInt32 = 1
+        let spacing = VoxelHash.voxelSpacing(for: settings)
+        let stride: UInt32 = spacing >= 0.012 ? 2 : 1
         unprojectFrameCounter &+= 1
         var uniforms = UnprojectUniforms(
             cameraTransform: frame.camera.transform,

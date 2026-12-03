@@ -6,9 +6,13 @@ struct KitScan3DApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
-                .environmentObject(logger)
-                .preferredColorScheme(.dark)
+            if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+                ContentView()
+                    .environmentObject(logger)
+                    .preferredColorScheme(.dark)
+            } else {
+                EmptyView()
+            }
         }
     }
 }

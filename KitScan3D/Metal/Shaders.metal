@@ -231,11 +231,11 @@ vertex PointVertexOut pointCloudVertex(uint vid [[vertex_id]],
     PointVertexOut out;
     out.position = u.viewProjection * float4(float3(v.position), 1.0);
     out.color = float3(v.color);
-    // Project voxel diameter into physical screen pixels so adjacent points form a solid, gap-free surface
+    // Project 1.5 mm physical dot diameter into screen pixels
     float dist = max(0.25, out.position.w);
-    float worldSplatPx = (u.voxelSpacing * 1.45 * u.focalPixels) / dist;
+    float worldSplatPx = (0.0015 * u.focalPixels) / dist;
     float scaleFactor = max(0.25, u.pointSize / 3.4);
-    out.pointSize = clamp(worldSplatPx * scaleFactor, 2.0, 28.0);
+    out.pointSize = clamp(worldSplatPx * scaleFactor, 1.5, 16.0);
     return out;
 }
 
